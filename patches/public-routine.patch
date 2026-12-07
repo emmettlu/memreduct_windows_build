@@ -1,0 +1,132 @@
+diff --git a/src/main.c b/src/main.c
+index a6d5c1b..fbcb552 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -8,6 +8,18 @@
+ 
+ #include "resource.h"
+ 
++// The public routine SDK exposes section-aware configuration as _ex.
++#define _r_config_getboolean _r_config_getboolean_ex
++#define _r_config_getfont _r_config_getfont_ex
++#define _r_config_getlong _r_config_getlong_ex
++#define _r_config_getlong64 _r_config_getlong64_ex
++#define _r_config_getulong _r_config_getulong_ex
++#define _r_config_setboolean _r_config_setboolean_ex
++#define _r_config_setfont _r_config_setfont_ex
++#define _r_config_setlong _r_config_setlong_ex
++#define _r_config_setlong64 _r_config_setlong64_ex
++#define _r_config_setulong _r_config_setulong_ex
++
+ STATIC_DATA config = {0};
+ 
+ ULONG limits_arr[13] = {0};
+@@ -209,83 +221,42 @@ FORCEINLINE LPCWSTR _app_getcleanupreason (
+ 
+ NTSTATUS _app_flushvolumecache ()
+ {
+-	PMOUNTMGR_MOUNT_POINTS object_mountpoints;
+-	PMOUNTMGR_MOUNT_POINT mountpoint;
+-	OBJECT_ATTRIBUTES oa = {0};
+-	IO_STATUS_BLOCK isb;
+-	UNICODE_STRING us;
+-	HANDLE hdevice;
+-	HANDLE hvolume;
+-	NTSTATUS status;
+-
+-	RtlInitUnicodeString (&us, MOUNTMGR_DEVICE_NAME);
+-
+-	InitializeObjectAttributes (&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
+-
+-	status = NtCreateFile (
+-		&hdevice,
+-		FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+-		&oa,
+-		&isb,
+-		NULL,
+-		FILE_ATTRIBUTE_NORMAL,
+-		FILE_SHARE_READ | FILE_SHARE_WRITE,
+-		FILE_OPEN,
+-		FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+-		NULL,
+-		0
+-	);
+-
+-	if (!NT_SUCCESS (status))
+-		return status;
++	WCHAR name[MAX_PATH];
++	HANDLE search;
++	HANDLE volume;
++	ULONG error;
++	NTSTATUS status = STATUS_SUCCESS;
+ 
+-	status = _r_fs_getvolumemountpoints (hdevice, &object_mountpoints);
++	search = FindFirstVolumeW (name, RTL_NUMBER_OF (name));
+ 
+-	if (!NT_SUCCESS (status))
+-		goto CleanupExit;
++	if (search == INVALID_HANDLE_VALUE)
++		return _r_sys_doserrortontstatus (GetLastError ());
+ 
+-	for (ULONG i = 0; i < object_mountpoints->NumberOfMountPoints; i++)
++	do
+ 	{
+-		mountpoint = &object_mountpoints->MountPoints[i];
++		// Open the volume itself, without the root-directory backslash.
++		size_t length = wcslen (name);
++		if (length && name[length - 1] == L'\\')
++			name[length - 1] = UNICODE_NULL;
+ 
+-		us.Length = mountpoint->SymbolicLinkNameLength;
+-		us.MaximumLength = mountpoint->SymbolicLinkNameLength + sizeof (UNICODE_NULL);
+-		us.Buffer = PTR_ADD_OFFSET (object_mountpoints, mountpoint->SymbolicLinkNameOffset);
++		volume = CreateFileW (name, FILE_WRITE_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
++			NULL, OPEN_EXISTING, 0, NULL);
+ 
+-		if (MOUNTMGR_IS_VOLUME_NAME (&us)) // \\??\\Volume{1111-2222}
++		if (volume == INVALID_HANDLE_VALUE)
+ 		{
+-			InitializeObjectAttributes (&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
+-
+-			status = NtCreateFile (
+-				&hvolume,
+-				FILE_WRITE_DATA | SYNCHRONIZE,
+-				&oa,
+-				&isb,
+-				NULL,
+-				FILE_ATTRIBUTE_NORMAL,
+-				FILE_SHARE_READ | FILE_SHARE_WRITE,
+-				FILE_OPEN,
+-				FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+-				NULL,
+-				0
+-			);
+-
+-			if (NT_SUCCESS (status))
+-			{
+-				status = _r_fs_flushfile (hvolume);
+-
+-				NtClose (hvolume);
+-			}
++			status = _r_sys_doserrortontstatus (GetLastError ());
++			continue;
+ 		}
+-	}
+ 
+-	_r_mem_free (object_mountpoints);
+-
+-CleanupExit:
++		status = _r_fs_flushfile (volume);
++		CloseHandle (volume);
++	}
++	while (FindNextVolumeW (search, name, RTL_NUMBER_OF (name)));
+ 
+-	NtClose (hdevice);
++	error = GetLastError ();
++	FindVolumeClose (search);
+ 
+-	return status;
++	return error == ERROR_NO_MORE_FILES ? status : _r_sys_doserrortontstatus (error);
+ }
+ 
+ VOID _app_memoryclean (

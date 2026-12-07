@@ -1,0 +1,80 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.isa }})
+    strategy:
+      fail-fast: false
+      matrix:
+        isa: [AVX2, AVX512]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: cmd
+    env:
+      _CL_: /arch:${{ matrix.isa }} /O1 /Os /Gw
+
+    steps:
+      - name: Check out build configuration
+        uses: actions/checkout@v6
+
+      - name: Check out Mem Reduct 3.5.2
+        uses: actions/checkout@v6
+        with:
+          repository: henrypp/memreduct
+          ref: 2f5c55d15f69a2c88859e036b16c6f4c971e1968
+          path: memreduct
+
+      - name: Check out the public routine SDK
+        uses: actions/checkout@v6
+        with:
+          repository: henrypp/routine
+          ref: 2f7ce6a228dbbaa7295b9635ab971d2768a0ae9b
+          path: routine
+
+      - name: Apply public SDK compatibility patch
+        working-directory: memreduct
+        run: git apply ../patches/public-routine.patch
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+
+      - name: Set up Windows SDK
+        uses: emmettlu/setup-winsdk@v2
+        with:
+          version: 10.0.26100.0
+
+      - name: Set up MSVC
+        uses: emmettlu/setup-msvc@v2
+        with:
+          version: 143
+
+      - name: Build x64 executable
+        working-directory: memreduct
+        run: |
+          msbuild memreduct.sln /m ^
+            /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=%PlatformToolset% ^
+            /p:VCToolsVersion=%VCToolsVersion% /p:VCToolsInstallDir=%VCToolsInstallDir% ^
+            /p:WindowsTargetPlatformVersion=%UCRTVersion% /p:OutDir="%GITHUB_WORKSPACE%/out/"
+
+      - name: Verify x64 executable
+        run: dumpbin /headers out\memreduct.exe | findstr /c:"8664 machine (x64)"
+
+      - name: Stage executable
+        run: copy /y "out\memreduct.exe" "memreduct-${{ matrix.isa }}.exe"
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v7
+        with:
+          path: memreduct-${{ matrix.isa }}.exe
+          archive: false
+          if-no-files-found: error
