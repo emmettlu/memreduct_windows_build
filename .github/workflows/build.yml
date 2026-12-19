@@ -19,7 +19,6 @@ jobs:
       run:
         shell: cmd
     env:
-      _CL_: /arch:${{ matrix.isa }} /Os /Gw
       PROJECT_REPOSITORY: henrypp/memreduct
       PROJECT_VERSION: 2f5c55d15f69a2c88859e036b16c6f4c971e1968
       PROJECT_PATH: memreduct
@@ -48,8 +47,8 @@ jobs:
         uses: emmettlu/setup-msvc@v3
         with:
           version: 143
-          prefer-size: true
-          release: true
+          compile-para: /arch:${{ matrix.isa }} /Os /Gw /GF
+          link-para: /DEBUG:NONE
 
       - name: Check out ${{ env.PROJECT_PATH }}
         uses: actions/checkout@v6
