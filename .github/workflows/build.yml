@@ -64,6 +64,10 @@ jobs:
           ref: 2f7ce6a228dbbaa7295b9635ab971d2768a0ae9b
           path: routine
 
+      - name: Apply SDK 19041 compatibility patch
+        working-directory: routine
+        run: git apply --ignore-space-change ../patches/sdk-19041.patch
+
       - name: Apply public SDK compatibility patch
         working-directory: ${{ env.PROJECT_PATH }}
         run: git apply ../patches/public-routine.patch
